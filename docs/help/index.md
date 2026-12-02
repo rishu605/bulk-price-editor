@@ -26,6 +26,7 @@ The jobs merchants do most, start to finish. Nothing here writes a price until y
 - [Running a sale across several markets](./how-to/multi-market-sale.md) — priced from each market's own normal price
 - [Importing your own prices](./how-to/import-baselines.md) — when your storefront prices are already discounted
 - [Wiring pricing into Shopify Flow](./how-to/shopify-flow.md) — three triggers and three actions for the rest of your stack
+- [Exporting or deleting your data](./how-to/your-data.md) — one download of everything, and the danger zone
 
 ## When something goes wrong
 
