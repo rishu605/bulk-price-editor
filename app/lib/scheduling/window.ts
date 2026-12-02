@@ -11,7 +11,8 @@
  * Equality checks silently drop any campaign whose moment fell in the gap.
  */
 
-import { countOf, formatWhen } from "../format/display";
+import { countOf, formatDay, formatWhen } from "../format/display";
+import { describeRecurrence, parseRecurrence, type Recurrence } from "./recurrence-rule";
 
 export type Schedule =
   | { kind: "manual" }
@@ -43,6 +44,13 @@ export type Schedule =
        * saved before it was recorded; `recordShopTimezone` fills those in when it can.
        */
       zone?: string;
+      /**
+       * Repeats (#815): the rule, and what every occurrence looks like on the clock. The window
+       * above is then the occurrence the campaign is armed for, and the scheduler moves it to
+       * the next once that one has finished (`recurrence.ts`). A repeating window always has an
+       * end; one without is not read as repeating.
+       */
+      recurrence?: Recurrence;
     };
 
 export const DEFAULT_REVERT_BUFFER_MINUTES = 5;
@@ -94,6 +102,7 @@ export function parseSchedule(raw: unknown): Schedule {
       : DEFAULT_REVERT_BUFFER_MINUTES,
     ...(clockNotes.length > 0 ? { clockNotes } : {}),
     ...(typeof value.zone === "string" && value.zone ? { zone: value.zone } : {}),
+    ...(endAt && parseRecurrence(value.recurrence) ? { recurrence: parseRecurrence(value.recurrence) } : {}),
   };
 }
 
@@ -151,6 +160,8 @@ export function revertMoment(schedule: Schedule): number | null {
  */
 export function neverStarts(schedule: Schedule, now: Date, timeZone: string): string | null {
   if (schedule.kind !== "window" || !schedule.endAt) return null;
+  // A repeating one whose occurrence closed unapplied moves on to the next (#815).
+  if (schedule.recurrence) return null;
   const start = Date.parse(schedule.startAt);
   const end = Date.parse(schedule.endAt);
   if (end <= start) return "Its end is not after its start, so it will never be applied.";
@@ -275,6 +286,16 @@ export function describeSchedule(
   now: Date = new Date(),
 ): string {
   if (schedule.kind !== "window") return "Runs when you apply it by hand.";
+
+  // Repeating (#815): the rule, then the occurrence it is armed for, said as any window is.
+  // Finished is only ever a moment between one occurrence and the next.
+  if (schedule.recurrence && status !== "CANCELLED") {
+    // A local date names a day, not an instant: midday UTC is that day in every zone's eyes.
+    const rule = describeRecurrence(schedule.recurrence, (date) => formatDay(`${date}T12:00:00.000Z`, "UTC"));
+    if (status === "COMPLETED") return `${rule} This occurrence has finished; the next is armed within a minute.`;
+    const occurrence: Schedule = { ...schedule, recurrence: undefined };
+    return `${rule} ${status === "ACTIVE" || status === "PARTIAL" || status === "HELD" || status === "APPLYING" ? "This" : "Next"} occurrence: ${describeSchedule(occurrence, timeZone, status, now)}`;
+  }
 
   const format = (iso: string) => formatScheduleInstant(iso, timeZone);
 
