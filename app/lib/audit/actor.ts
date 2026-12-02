@@ -29,6 +29,12 @@ export const SCHEDULER_ACTOR = "scheduler";
 export const FLOW_ACTOR = "shopify-flow";
 
 /**
+ * What a baseline following the merchant's own edit is attributed to (#874): somebody changed
+ * the price in the Shopify admin, and the webhook that said so names nobody.
+ */
+export const SHOPIFY_ADMIN_ACTOR = "shopify-admin";
+
+/**
  * Whether a run asked for by this actor starts with nobody there to type a confirmation
  * (#1009): the scheduler's and Flow's. A person's run comes from the campaign page, which
  * asks them itself, and is carried to the worker with their actor when it is queued.
@@ -95,6 +101,7 @@ export function describeActor(actor: string | null): string {
   if (actor === "drift-detector") return "Drift detector";
   // Shopify Flow by name (#1047): "shopify-flow" is the stored id, not a word a merchant reads.
   if (actor === FLOW_ACTOR) return "Shopify Flow";
+  if (actor === SHOPIFY_ADMIN_ACTOR) return "Shopify admin";
   if (actor.startsWith("staff:")) return `Staff ${shortId(actor.slice("staff:".length))}`;
   return actor;
 }

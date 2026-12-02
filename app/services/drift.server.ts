@@ -31,6 +31,7 @@ import { holdForDrift, releaseHold } from "./campaigns/lifecycle.server";
 import { LANDED } from "../lib/execution/landed";
 import { endingAmong } from "./campaigns/model.server";
 import { inheritorOf } from "./campaigns/handover.server";
+import { followMerchantEdit } from "./merchant-edit.server";
 
 /** Campaigns that keep their prices live, so a hand edit to one of them is drift (#878). */
 const DRIFT_CONTROLLING = ["ACTIVE", "PARTIAL", "HELD"] as const;
@@ -273,7 +274,9 @@ export async function deliveryIsOurEcho(shopId: string, delivery: DeliveryEchoCh
  *
  * Drift is deliberately narrow: it means the price changed *while a campaign
  * controls the variant*. Outside a campaign a price change is just the merchant
- * running their store, and flagging that would make the queue useless noise.
+ * running their store, and flagging that would make the queue useless noise. It becomes
+ * the variant's baseline instead (#874, D36): `followMerchantEdit`, which takes a
+ * compare-at edit as well as a price one.
  */
 export async function checkForDrift(
   shopId: string,
@@ -292,17 +295,28 @@ export async function checkForDrift(
         priceListGid: "",
       },
     },
-    select: { livePrice: true, currency: true },
+    select: { livePrice: true, liveCompareAt: true, currency: true },
   });
 
-  // Nothing recorded yet, or unchanged from what we last saw: not drift.
+  // Nothing recorded yet, or unchanged from what we last saw: not an edit.
   if (!entry || entry.livePrice === null) return false;
-  if (entry.livePrice === incomingPrice) return false;
+  const priceMoved = entry.livePrice !== incomingPrice;
+  const compareAtMoved = entry.liveCompareAt !== incomingCompareAt;
+  if (!priceMoved && !compareAtMoved) return false;
 
   if (await isOurEcho(shopId, variantGid, incomingPrice, incomingCompareAt)) return false;
 
   const activeCampaign = await controllingCampaign(shopId, variantGid);
-  if (!activeCampaign) return false;
+  if (!activeCampaign) {
+    await followMerchantEdit(shopId, variantGid, entry.currency, {
+      ...(priceMoved ? { price: incomingPrice } : {}),
+      ...(compareAtMoved ? { compareAt: incomingCompareAt } : {}),
+    });
+    return false;
+  }
+  // Drift is a price the campaign set being changed. A compare-at alone moving under it is
+  // left as it was before #874: the campaign's next run settles it.
+  if (!priceMoved) return false;
 
   // Already held: the merchant has been told, and holding it again would change nothing.
   const alreadyHeld = activeCampaign.status === "HELD";

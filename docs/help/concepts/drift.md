@@ -8,6 +8,10 @@ It is not an error, and it is usually not a problem. It means somebody or someth
 changed the price: you edited it in Shopify admin, another app touched it, or a bulk import
 ran.
 
+Only a price a campaign is running on can drift. A product no campaign is pricing has no
+price of ours to drift from, so when you change it in Shopify its
+[baseline](./baselines.md) simply follows your change.
+
 ## Why we track it
 
 Because the alternative is worse. If we ignored manual edits, the next revert would

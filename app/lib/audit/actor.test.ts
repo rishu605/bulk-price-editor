@@ -12,7 +12,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { actorFor, describeActor, FLOW_ACTOR, SCHEDULER_ACTOR } from "./actor";
+import { actorFor, describeActor, FLOW_ACTOR, SCHEDULER_ACTOR, SHOPIFY_ADMIN_ACTOR } from "./actor";
 
 const token = (sub: unknown) => ({ sub }) as never;
 
@@ -110,5 +110,11 @@ describe("rendering an actor", () => {
 describe("Shopify Flow as an actor (#1047)", () => {
   it("is named, not shown as its stored id", () => {
     expect(describeActor(FLOW_ACTOR)).toBe("Shopify Flow");
+  });
+});
+
+describe("an edit made in the Shopify admin as an actor (#874)", () => {
+  it("is named, not shown as its stored id", () => {
+    expect(describeActor(SHOPIFY_ADMIN_ACTOR)).toBe("Shopify admin");
   });
 });

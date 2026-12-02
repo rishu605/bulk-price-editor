@@ -22,6 +22,17 @@ know what £100 was, because we wrote it down before we touched anything.
 - **At install**, we capture whatever your storefront currently shows.
 - **You can import them**, if you keep a list price or MSRP somewhere else. This is the right move if your storefront prices are already discounted — otherwise "20% off" means 20% off a sale price.
 - **New products** get a baseline captured when they first enter a campaign's scope.
+- **When you change a price in Shopify** on a product no campaign is pricing, its baseline
+  follows your change, compare-at price included if you changed that. The activity log
+  records the old and new price, attributed to *Shopify admin*, and Prices → Baselines lists
+  the source as *Merchant edit*. If the change was a mistake, put the price back in Shopify
+  and the baseline follows again.
+
+  A change to a product a campaign **is** pricing is [drift](./drift.md) instead, and the
+  app asks you what to do with it. A change made while a campaign is still being applied or
+  ended on that product is left alone. Prices → What's live lists it as changed outside the
+  app, and you can recapture it once the run has finished. Prices on a market or a wholesale
+  catalogue don't follow your edits; recapture those.
 
 ## When to recapture
 

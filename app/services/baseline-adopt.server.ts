@@ -1,11 +1,16 @@
-import type { Prisma } from "@prisma/client";
+import type { BaselineSource, Prisma } from "@prisma/client";
 
-/** A drifted price being kept: the variant, its surface, and the price it now shows. */
+/** A price being kept: the variant, its surface, and the price it now shows. */
 export interface Adoption {
   variantGid: string;
   priceListGid: string;
   currency: string;
   observedPrice: bigint;
+  /**
+   * The compare-at to keep with it, when the merchant set that too (#874). Absent carries the
+   * superseded baseline's over, as a drift keep always does.
+   */
+  observedCompareAt?: bigint | null;
 }
 
 /**
@@ -23,6 +28,10 @@ export interface Adoption {
  * - **Cost** is Shopify's where it holds one (the base price's mirrored cost, as #737
  *   carries it on sync), and the superseded baseline's otherwise.
  *
+ * A price the merchant changed while no campaign had the variant is kept the same way
+ * (#874), as a `MERCHANT_EDIT`. Its compare-at is the merchant's own only when the edit
+ * changed it, which the caller knows and says in `observedCompareAt`.
+ *
  * Inside the caller's transaction, with the drift events it is resolving.
  */
 export async function adoptBaselines(
@@ -31,6 +40,7 @@ export async function adoptBaselines(
   adoptions: readonly Adoption[],
   actor: string | null,
   now: Date = new Date(),
+  source: BaselineSource = "DRIFT_ADOPTION",
 ): Promise<void> {
   if (adoptions.length === 0) return;
   const variantGids = [...new Set(adoptions.map((row) => row.variantGid))];
@@ -74,9 +84,9 @@ export async function adoptBaselines(
         priceListGid: row.priceListGid,
         currency: row.currency,
         basePrice: row.observedPrice,
-        baseCompareAt: old?.baseCompareAt ?? null,
+        baseCompareAt: row.observedCompareAt !== undefined ? row.observedCompareAt : (old?.baseCompareAt ?? null),
         cost: live ?? old?.cost ?? null,
-        source: "DRIFT_ADOPTION" as const,
+        source,
         capturedBy: actor,
       };
     }),

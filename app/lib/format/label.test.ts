@@ -89,6 +89,7 @@ describe("every enum in the schema", () => {
       CSV_IMPORT: "CSV import",
       DRIFT_ADOPTION: "Drift adoption",
       AUTO_ENROLL: "Auto enroll",
+      MERCHANT_EDIT: "Merchant edit",
       DYNAMIC: "Dynamic",
       FROZEN: "Frozen",
       SCHEDULED: "Scheduled",

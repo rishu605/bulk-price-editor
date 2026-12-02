@@ -15,6 +15,7 @@ export const BASELINE_SOURCES = [
   "CSV_IMPORT",
   "DRIFT_ADOPTION",
   "AUTO_ENROLL",
+  "MERCHANT_EDIT",
 ] as const satisfies readonly BaselineSource[];
 
 export type BaselineSourceName = (typeof BASELINE_SOURCES)[number];
