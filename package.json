@@ -48,10 +48,10 @@
     "@opentelemetry/sdk-node": "^0.221.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@prisma/client": "^6.16.3",
-    "@react-router/dev": "^7.12.0",
-    "@react-router/fs-routes": "^7.12.0",
-    "@react-router/node": "^7.12.0",
-    "@react-router/serve": "^7.12.0",
+    "@react-router/dev": "^7.18.7",
+    "@react-router/fs-routes": "^7.18.7",
+    "@react-router/node": "^7.18.7",
+    "@react-router/serve": "^7.18.7",
     "@sentry/node": "^10.71.0",
     "@shopify/app-bridge-react": "^4.2.4",
     "@shopify/shopify-app-react-router": "^1.1.0",
@@ -63,7 +63,7 @@
     "prisma": "^6.16.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router": "^7.12.0",
+    "react-router": "^7.18.7",
     "tsx": "^4.23.12",
     "vite-tsconfig-paths": "^6.0.4"
   },
@@ -104,6 +104,7 @@
     "shell-quote@>=1.8.4 <1.11.0": "^1.12.0",
     "@fastify/busboy@<3.2.2": "^3.2.3",
     "effect@<=3.22.0": "^3.22.5",
-    "@graphql-tools/utils@<12.0.2": "^12.1.0"
+    "@graphql-tools/utils@<12.0.2": "^12.1.0",
+    "cross-spawn@>=7.0.0 <7.1.0": "^7.1.2"
   }
 }

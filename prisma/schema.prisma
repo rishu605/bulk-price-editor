@@ -251,6 +251,9 @@ enum BaselineSource {
   CSV_IMPORT
   DRIFT_ADOPTION
   AUTO_ENROLL
+  /// The merchant changed the price in Shopify while no campaign had the variant: the
+  /// baseline follows their edit (D36, #874).
+  MERCHANT_EDIT
 }
 
 /// The durable reference price every campaign computes from -- the product's core

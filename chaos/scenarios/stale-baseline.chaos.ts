@@ -4,8 +4,9 @@
  * Off baseline is what a sale looks like -- but only when a campaign put the price there.
  * What's live called every off-baseline cell "what a running campaign looks like", so a
  * price the merchant changed while nothing was running sat behind a green banner. Its
- * baseline stays the old price (nothing updates a baseline outside a campaign), so the
- * next sale discounts from the old price and ending it puts the old price back.
+ * baseline stays the old price, so the next sale discounts from the old price and ending it
+ * puts the old price back. Since #874 the products webhook makes such an edit the baseline,
+ * so this is what is left: edits made before that, and ones the webhook never delivered.
  *
  * Driven against a real database: one variant a campaign has priced, one the merchant
  * changed with nothing running, one untouched.
