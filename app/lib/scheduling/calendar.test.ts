@@ -618,3 +618,26 @@ describe("pre-filling the wizard from a calendar day", () => {
     expect(presetStartFor("2028-02-29")).toBe("2028-02-29T09:00");
   });
 });
+
+describe("a repeating campaign's later sales (#1208)", () => {
+  const weekly = (startAt: string, endAt: string) => ({ id: "c1", name: "Weekly flash", status: "SCHEDULED", startAt, endAt });
+
+  it("never overlaps itself, and names a pair once however many of its sales touch", () => {
+    const pairs = timeOverlaps([
+      weekly("2026-12-07T09:00:00.000Z", "2026-12-07T17:00:00.000Z"),
+      weekly("2026-12-14T09:00:00.000Z", "2026-12-14T17:00:00.000Z"),
+      { id: "c2", name: "December", status: "SCHEDULED", startAt: "2026-12-01T00:00:00.000Z", endAt: "2026-12-31T00:00:00.000Z" },
+    ]);
+    expect(pairs).toEqual([{ a: "c1", b: "c2" }]);
+  });
+
+  it("draws each sale on its own day, one chip a day", () => {
+    const range = { from: "2026-12-07", to: "2026-12-20" };
+    const days = layOut(
+      [weekly("2026-12-07T09:00:00.000Z", "2026-12-07T17:00:00.000Z"), weekly("2026-12-14T09:00:00.000Z", "2026-12-14T17:00:00.000Z")],
+      range,
+      "UTC",
+    );
+    expect(days.filter((day) => day.entries.length > 0).map((day) => day.date)).toEqual(["2026-12-07", "2026-12-14"]);
+  });
+});

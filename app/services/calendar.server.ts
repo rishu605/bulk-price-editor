@@ -30,6 +30,8 @@ import { lifecycleBadge, recapturedAtSaleOf } from "../lib/campaigns/lifecycle-o
 import { campaignFilterWhere, RECAPTURED_COUNT, type StatusFilter } from "../lib/campaigns/list-filters";
 import { PRICING_STATES, type CampaignState } from "../lib/lifecycle/transitions";
 import { overlapEnded, type Overlap, type OverlapSide } from "../lib/scheduling/overlap-card";
+import { isRecurring, occurrencesBetween } from "../lib/scheduling/recurrence";
+import { parseSchedule } from "../lib/scheduling/window";
 import { astOf, DEFINITION, endingAmong, scopeOf } from "./campaigns/model.server";
 import { astToWhere } from "./segments.server";
 
@@ -181,6 +183,26 @@ export async function calendarFor(
     // than by the query, because a sale applied by hand has no `startAt` to order by.
     .sort((a, b) => (a.startAt ?? "").localeCompare(b.startAt ?? "") || a.id.localeCompare(b.id));
 
+  // A repeating campaign's later sales on screen (#1208): the campaign itself is drawn at the
+  // occurrence its window holds, and each one after it here, as scheduled. Skipped ones are
+  // left off. Earlier ones are history, which the runs below say.
+  const occurrences: CalendarCampaign[] = records.flatMap((record) => {
+    const schedule = parseSchedule(record.schedule);
+    if (!isRecurring(schedule) || record.status === "CANCELLED") return [];
+    const from = new Date(`${addDays(range.from, -1)}T00:00:00.000Z`);
+    const to = new Date(`${addDays(range.to, 2)}T00:00:00.000Z`);
+    return occurrencesBetween(schedule, timeZone, from, to)
+      .filter((occurrence) => !occurrence.skipped && Date.parse(occurrence.startAt) > Date.parse(schedule.startAt))
+      .map((occurrence) => ({
+        id: record.id,
+        name: record.name,
+        status: "SCHEDULED",
+        lifecycle: { label: "Scheduled — repeats", tone: "info" },
+        startAt: occurrence.startAt,
+        endAt: occurrence.endAt,
+      }));
+  });
+
   // Runs that started inside the visible range. Bounded generously in UTC and bucketed
   // by the store's day afterwards, because a day in the store's zone is not a day in
   // UTC and querying by the latter would drop the edges.
@@ -211,7 +233,7 @@ export async function calendarFor(
   });
 
   const days = layOut(
-    campaigns,
+    [...campaigns, ...occurrences],
     range,
     timeZone,
     view === "month" ? { year, month } : undefined,
@@ -235,7 +257,14 @@ export async function calendarFor(
 
   return {
     days,
-    overlaps: await sharedScopes(shopId, onScreen, options.maxOverlapChecks ?? 20, now),
+    // Each occurrence on screen as well, so a later sale that runs into another campaign is
+    // named (#1208). The campaigns last: `sharedScopes` reads each one's state from its own row.
+    overlaps: await sharedScopes(
+      shopId,
+      [...occurrences.filter((occurrence) => visible.has(occurrence.id)), ...onScreen],
+      options.maxOverlapChecks ?? 20,
+      now,
+    ),
     timeZone,
     from: range.from,
     to: range.to,

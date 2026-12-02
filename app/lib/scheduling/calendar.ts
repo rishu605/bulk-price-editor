@@ -475,6 +475,9 @@ export function layOut(
 
     days.forEach((day, index) => {
       if (day.date < start || day.date > end) return;
+      // One chip a day per campaign: an overnight repeating sale's next occurrence starts on
+      // the day the last one ended (#1208).
+      if (day.entries.some((entry) => entry.campaignId === campaign.id)) return;
 
       const starts = day.date === start;
       day.entries.push({
@@ -526,11 +529,17 @@ export interface OverlapPair {
 export function timeOverlaps(campaigns: readonly CalendarCampaign[]): OverlapPair[] {
   const dated = campaigns.filter((campaign) => campaign.startAt);
   const pairs: OverlapPair[] = [];
+  // A repeating campaign comes in once per occurrence on screen (#1208): it never overlaps
+  // itself, and a pair is named once however many of its occurrences touch.
+  const named = new Set<string>();
 
   for (let i = 0; i < dated.length; i += 1) {
     for (let j = i + 1; j < dated.length; j += 1) {
       const first = dated[i];
       const second = dated[j];
+      if (first.id === second.id) continue;
+      const key = [first.id, second.id].sort().join("|");
+      if (named.has(key)) continue;
 
       const aStart = Date.parse(first.startAt!);
       const bStart = Date.parse(second.startAt!);
@@ -539,6 +548,7 @@ export function timeOverlaps(campaigns: readonly CalendarCampaign[]): OverlapPai
 
       if (aStart < bEnd && bStart < aEnd) {
         pairs.push({ a: first.id, b: second.id });
+        named.add(key);
       }
     }
   }
