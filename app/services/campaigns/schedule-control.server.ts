@@ -21,6 +21,9 @@ import { START_CONFIRMED_KEY, type StartConfirmation } from "../../lib/campaigns
 import { describeState, type CampaignState } from "../../lib/lifecycle/transitions";
 import type { AdminClient } from "../../lib/execution/sync-executor";
 import { formatScheduleInstant, handApplyClearsWindow, parseSchedule } from "../../lib/scheduling/window";
+import { recurrenceFromFields } from "../../lib/scheduling/recurrence-input";
+import type { Recurrence } from "../../lib/scheduling/recurrence-rule";
+import { skipOccurrence } from "../recurrence.server";
 import { windowInputProblem } from "../../lib/scheduling/window-input";
 import { windowInStoreZone } from "../shop-timezone.server";
 import { noteCampaign, transitionCampaign } from "./lifecycle.server";
@@ -162,6 +165,8 @@ export async function reschedule(
   window: { startUtc: string; endUtc: string | null; clockNotes: string[]; zone: string },
   actor: string,
   confirmation?: StartConfirmation,
+  /** How the new dates repeat (#815): the new first sale's rule, or none. */
+  recurrence?: Recurrence,
 ): Promise<string> {
   const campaign = await scheduled(shopId, campaignId);
   const previous = (campaign.schedule ?? {}) as Record<string, unknown>;
@@ -181,6 +186,7 @@ export async function reschedule(
         // The zone the new dates were typed in (#799).
         zone: window.zone,
         ...(confirmation ? { [START_CONFIRMED_KEY]: confirmation } : {}),
+        ...(recurrence ? { recurrence } : {}),
       } as never,
       startAt: new Date(window.startUtc),
       endAt: window.endUtc ? new Date(window.endUtc) : null,
@@ -199,14 +205,27 @@ export async function reschedule(
       entity: "Campaign",
       entityId: campaignId,
       before: { startAt: campaign.startAt?.toISOString() ?? null, endAt: campaign.endAt?.toISOString() ?? null } as never,
-      after: { startAt: window.startUtc, endAt: window.endUtc, ...(confirmation ? { startConfirmed: confirmation } : {}) } as never,
+      after: {
+        startAt: window.startUtc,
+        endAt: window.endUtc,
+        ...(confirmation ? { startConfirmed: confirmation } : {}),
+        ...(recurrence ? { repeats: recurrence.freq } : {}),
+      } as never,
     },
   });
 
   return `"${campaign.name}" has new dates.`;
 }
 
-const SCHEDULE_INTENTS = new Set(["cancel-schedule", "unschedule", "reschedule", "keep-typed-time", "keep-shown-time"]);
+const SCHEDULE_INTENTS = new Set([
+  "cancel-schedule",
+  "unschedule",
+  "reschedule",
+  "keep-typed-time",
+  "keep-shown-time",
+  "skip-occurrence",
+  "unskip-occurrence",
+]);
 
 /**
  * The campaign page's schedule intents, answered before any of the machinery that prices,
@@ -237,6 +256,10 @@ export async function scheduleAction(
     // After the store's zone changed under a campaign's times (#799).
     if (intent === "keep-typed-time") return await keepTypedTimes(shopId, campaignId, client, actor);
     if (intent === "keep-shown-time") return await keepShownTimes(shopId, campaignId, String(form.get("zone") ?? ""), actor);
+    // One occurrence of a repeating campaign (#815): writes no price.
+    if (intent === "skip-occurrence" || intent === "unskip-occurrence") {
+      return await skipOccurrence(shopId, campaignId, String(form.get("occurrence") ?? ""), intent === "skip-occurrence", actor);
+    }
 
     const field = (name: string) => String(form.get(name) ?? "");
     const typedIn = await windowInStoreZone(
@@ -262,6 +285,23 @@ export async function scheduleAction(
     });
     if (problem) return { ok: false, message: `${problem} The dates were not changed.` };
 
+    // How the new dates repeat (#815): the dialog's Repeats fields, or, from a form without them,
+    // the rule it had, read against the new first sale.
+    const previous = parseSchedule((await prisma.campaign.findFirst({ where: { id: campaignId, shopId }, select: { schedule: true } }))?.schedule);
+    const rule = previous.kind === "window" ? previous.recurrence : undefined;
+    const repeating = recurrenceFromFields(
+      form.has("repeat")
+        ? { repeat: field("repeat"), days: form.getAll("repeatDay").map(String), every: field("repeatEvery"), until: field("repeatUntil") }
+        : {
+            repeat: rule ? rule.freq.toLowerCase() : "",
+            days: rule?.byDay ?? [],
+            every: rule?.intervalDays ? String(rule.intervalDays) : "",
+            until: rule?.until ?? "",
+          },
+      { startUtc: window.startUtc, endUtc: window.endUtc, zone },
+    );
+    if (repeating.problem) return { ok: false, message: `${repeating.problem} The dates were not changed.` };
+
     // New dates are a save of its start, which the scheduler makes with nobody there to type
     // the word (#1009): asked here when the start would be refused without it.
     const stored = await prisma.campaign.findFirst({ where: { id: campaignId, shopId } });
@@ -270,7 +310,7 @@ export async function scheduleAction(
       return { ok: false, message: `${start.unconfirmed} Type “apply” in the box to confirm it as it is now. The dates were not changed.` };
     }
 
-    const message = await reschedule(shopId, campaignId, { ...window, startUtc: window.startUtc, zone }, actor, start.confirmation);
+    const message = await reschedule(shopId, campaignId, { ...window, startUtc: window.startUtc, zone }, actor, start.confirmation, repeating.recurrence);
     return { ok: true, message: [message, ...window.clockNotes].join(" ") };
   } catch (error) {
     if (error instanceof AppError && error.code === "VALIDATION") return { ok: false, message: error.userMessage };

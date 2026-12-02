@@ -12,6 +12,7 @@ import { ALL_STATES, describeState } from "../../lib/lifecycle/transitions";
 import { humanise } from "../../lib/format/label";
 import { CampaignFloorsCard } from "./CampaignFloorsCard";
 import { CampaignNote } from "./CampaignNote";
+import { OccurrenceList } from "./OccurrenceList";
 import { StartConfirmationCard } from "./StartConfirmation";
 import type { CampaignDetailProps } from "./props";
 import { Card } from "../Card";
@@ -21,6 +22,9 @@ import { Fact } from "../Fact";
 export function CampaignOverviewTab(props: CampaignDetailProps) {
   const {
     scheduleText,
+    occurrences,
+    fetcher,
+    busy,
     warnings,
     autoEnroll,
     enrollPendingAt,
@@ -79,6 +83,7 @@ export function CampaignOverviewTab(props: CampaignDetailProps) {
       ) : null}
 
       <Card heading="Schedule">    <s-paragraph>{scheduleText}</s-paragraph>
+        {occurrences ? <OccurrenceList rows={occurrences} fetcher={fetcher} busy={busy} /> : null}
         {warnings.map((warning) => (
           <s-banner key={warning} tone="warning">
             <s-paragraph>{warning}</s-paragraph>

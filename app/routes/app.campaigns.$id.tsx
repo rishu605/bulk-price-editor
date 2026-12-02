@@ -11,6 +11,7 @@ import { campaignPagePlan } from "../services/campaigns/plan-summary.server";
 import { runResponse } from "../lib/campaigns/run-response";
 import { ResultBanner } from "../components/ResultBanner";
 import { describeSchedule, formatScheduleInstant, parseSchedule, scheduleWarnings } from "../lib/scheduling/window";
+import { occurrenceRows } from "../lib/scheduling/occurrence-view";
 import { startConfirmationView } from "../lib/campaigns/start-confirmation";
 import { scheduledWindow } from "../lib/scheduling/window-input";
 import { zoneShiftOf } from "../lib/scheduling/zone-shift";
@@ -134,6 +135,7 @@ export const loader = withGuard("/app/campaigns/$id", async ({ request, params }
     // What "Revert this variant" has already let go of, so its confirmation can say so.
     excludedVariantGids: record.excludedVariantGids,
     scheduleText,
+    occurrences: occurrenceRows(schedule, shop.timezone), // a repeating one's next 60 days (#815)
     window,
     timeZone: shop.timezone,
     zoneShift,

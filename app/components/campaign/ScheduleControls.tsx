@@ -21,6 +21,8 @@ export interface ScheduledWindow {
   end: string;
   /** "27 Nov 2026, 09:00 (America/New_York)". */
   startText: string;
+  /** How it repeats, when it does (#815): "Repeats every Monday." */
+  repeats?: string;
 }
 
 /**
@@ -94,6 +96,12 @@ export function ScheduleModals({
             It starts {window.startText}. New dates take effect at once; nothing is written to
             your storefront until the new start.
           </s-paragraph>
+          {window.repeats ? (
+            <s-paragraph>
+              {window.repeats} The new dates become the next sale&apos;s, and it keeps repeating the same way at
+              the new times.
+            </s-paragraph>
+          ) : null}
           <FieldGrid>
             <s-date-field ref={startDate} name="startDate" label="Start" value={window.start.slice(0, 10)} />
             <s-text-field

@@ -21,7 +21,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../db.server";
 import { SCHEDULER_ACTOR } from "../lib/audit/actor";
 import { logger } from "../lib/logging/logger";
-import { isRecurring, rearmed } from "../lib/scheduling/recurrence";
+import { isRecurring, rearmed, withSkip } from "../lib/scheduling/recurrence";
 import { formatScheduleInstant, parseSchedule, revertMoment } from "../lib/scheduling/window";
 import { noteCampaign, transitionCampaign } from "./campaigns/lifecycle.server";
 
@@ -87,4 +87,70 @@ export async function rearmRecurring(now: Date): Promise<number> {
     }
   }
   return moved;
+}
+
+/**
+ * Skips one occurrence of a recurring campaign, or undoes the skip, from its page (#815,
+ * "skip-next"). Returns the sentence the page shows.
+ *
+ * Skipping the one it is armed for moves the window to the next, and is refused while that
+ * one is running: ending it is Revert's, which writes prices. Any other is only remembered.
+ */
+export async function skipOccurrence(
+  shopId: string,
+  campaignId: string,
+  startAt: string,
+  skip: boolean,
+  actor: string,
+  now: Date = new Date(),
+): Promise<{ ok: boolean; message: string }> {
+  const campaign = await prisma.campaign.findFirst({
+    where: { id: campaignId, shopId },
+    select: { status: true, schedule: true, shop: { select: { timezone: true } } },
+  });
+  const schedule = campaign ? parseSchedule(campaign.schedule) : null;
+  if (!campaign || !schedule || !isRecurring(schedule) || Number.isNaN(Date.parse(startAt))) {
+    return { ok: false, message: "This campaign doesn't repeat, so there is nothing to skip. Reload the page." };
+  }
+  const zone = schedule.zone ?? campaign.shop.timezone;
+  const when = `${formatScheduleInstant(startAt, zone)} (${zone})`;
+  const armed = Date.parse(schedule.startAt) === Date.parse(startAt);
+  if (skip && armed && campaign.status !== "SCHEDULED") {
+    return { ok: false, message: `The sale from ${when} is ${campaign.status === "APPLYING" ? "starting" : "running"}. To end it, revert it; the next one is scheduled after.` };
+  }
+  if (Date.parse(startAt) <= now.getTime() && !armed) {
+    return { ok: false, message: `The sale from ${when} has already started or passed. Nothing was changed.` };
+  }
+
+  const updated = withSkip(schedule, campaign.shop.timezone, startAt, skip, now);
+  if (!updated) {
+    return { ok: false, message: `Skipping the sale from ${when} would leave none after it, so nothing was changed. To stop it repeating, unschedule it.` };
+  }
+  const written = await prisma.campaign.updateMany({
+    where: { id: campaignId, shopId, status: campaign.status, schedule: { equals: campaign.schedule as Prisma.InputJsonValue } },
+    data: {
+      schedule: { ...(campaign.schedule as Record<string, unknown>), startAt: updated.startAt, endAt: updated.endAt, recurrence: updated.recurrence } as never,
+      startAt: new Date(updated.startAt),
+      endAt: new Date(updated.endAt),
+    },
+  });
+  if (written.count === 0) return { ok: false, message: "The campaign changed a moment ago. Reload the page and try again." };
+
+  await prisma.auditLogEntry.create({
+    data: {
+      shopId,
+      actor,
+      action: skip ? "campaign.occurrence_skipped" : "campaign.occurrence_unskipped",
+      entity: "Campaign",
+      entityId: campaignId,
+      after: { occurrence: startAt, next: updated.startAt } as never,
+    },
+  });
+  const next = `${formatScheduleInstant(updated.startAt, zone)} (${zone})`;
+  return {
+    ok: true,
+    message: skip
+      ? `The sale from ${when} will be skipped. The next one starts ${next}.`
+      : `The sale from ${when} will run after all.${armed ? "" : ` The next one starts ${next}.`}`,
+  };
 }
