@@ -59,6 +59,7 @@
     "@shopify/shopify-app-session-storage-prisma": "^9.0.0",
     "bullmq": "^6.2.2",
     "esbuild": "^0.28.2",
+    "fflate": "^0.8.3",
     "ioredis": "^6.0.0",
     "isbot": "^5.1.31",
     "marked": "^18.0.11",

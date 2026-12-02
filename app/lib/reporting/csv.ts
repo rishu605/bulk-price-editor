@@ -86,6 +86,26 @@ export function downloadCsv(filename: string, csv: string): void {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Fetches a file that is not text -- the whole-store zip (#820) -- and saves it as it came. A
+ * refusal is read as text and returned to show beside the button, as `downloadExport` does.
+ */
+export async function downloadFile(path: string, filename: string): Promise<string | null> {
+  const response = await fetch(path);
+  if (!response.ok) return (await response.text()).trim() || `The download didn't finish (HTTP ${response.status}). Try again in a moment.`;
+  const url = URL.createObjectURL(await response.blob());
+
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+
+  URL.revokeObjectURL(url);
+  return null;
+}
+
 /** Turns a name into something safe to land in a downloads folder. */
 export function filenameSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

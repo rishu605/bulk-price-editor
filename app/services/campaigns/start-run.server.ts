@@ -20,8 +20,11 @@ import { NEVER_INLINE, PAGE_INLINE } from "../../lib/execution/inline-budget";
 import { runCampaign, type RunOptions } from "./run.server";
 import type { RunOutcome } from "./types";
 
-/** Who is asking, which is what decides how much may be written before answering. */
-export type RunCaller = "page" | "flow";
+/**
+ * Who is asking, which is what decides how much may be written before answering. Settings'
+ * danger zone ends every campaign at once (#820), so, like Flow, it writes nothing itself.
+ */
+export type RunCaller = "page" | "flow" | "settings";
 
 /** What a route may ask a run for: everything but the limit, which is the caller's. */
 export type StartOptions = Omit<

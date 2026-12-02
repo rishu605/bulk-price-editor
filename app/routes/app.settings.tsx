@@ -19,6 +19,7 @@ export default function SettingsSection() {
           { href: "/app/settings/plan", label: "Plan" },
           { href: "/app/settings/feedback", label: "Feedback" },
           { href: "/app/settings/diagnostics", label: "Diagnostics" },
+          { href: "/app/settings/data", label: "Your data" },
         ]}
       />
       <Outlet />
