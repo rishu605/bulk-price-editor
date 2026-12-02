@@ -39,7 +39,7 @@ service cannot opt into Config as Code, `railway.worker.json` will not be read, 
 inherits the healthcheck problem with no file-based way out.
 
 So set the same two values in the worker's **dashboard** settings as well: start command
-`npm run worker`, healthcheck path empty. Config as Code overrides dashboard values while
+`node --enable-source-maps build/scripts/worker.js`, healthcheck path empty. Config as Code overrides dashboard values while
 it is read, so this changes nothing today — and on 2026-12-01, when the files stop being
 read, the dashboard values are already correct and the cutoff passes as a no-op rather
 than as an outage.
@@ -54,16 +54,23 @@ this pair: the worker writes what the web process previewed.
 
 | | Web | Worker |
 |---|---|---|
-| Start command | `npm run docker-start` (the image default) | `npm run worker` |
+| Start command | the image default: migrate, then `exec react-router-serve` | `node --enable-source-maps build/scripts/worker.js` |
 | Public domain | yes | **no** |
 | Healthcheck | `/healthz` | none — it serves no HTTP |
 | Config-as-code | `railway.json` (the default) | **`railway.worker.json`** — set it under Settings → Config-as-code |
 | Runs migrations | **yes** | no |
 | Replicas | scale freely | **exactly one** |
 
-**Only the web service migrates.** `docker-start` runs `prisma migrate deploy` before
-serving. Two services racing the same migration on deploy is a lock fight at best and a
+**Only the web service migrates.** Its start command runs `build/scripts/migrate.js`
+(`prisma migrate deploy`) before serving. Two services racing the same migration on deploy is a lock fight at best and a
 half-applied schema at worst.
+
+**Each container runs one `node` process (#1200).** Start commands go straight to `node`,
+never through `npm run` or `tsx`. Those stay resident for the container's whole life, and
+idle they were about half of each service's memory, which Railway bills around the clock.
+`npm run build` bundles the worker and the migration script into `build/scripts/` for this.
+`npm run worker` runs the same command for a person, and `npm run worker:dev` runs the
+TypeScript directly beside `npm run dev`.
 
 **The worker stays at one replica.** It takes a Redis leader lock, so a second copy is
 mostly harmless — it idles. But "mostly harmless" is not a property to lean on for the only
@@ -235,7 +242,7 @@ undo.
    the Partner dashboard as the app URL and the allowed redirect URL. **Redeploy the web
    service** — the value is read at boot.
 5. **Create the worker service** from the same repo. Same variables, start command
-   `npm run worker`, no public domain, one replica.
+   `node --enable-source-maps build/scripts/worker.js`, no public domain, one replica.
 6. **Install the app on a store** and confirm the first sync runs.
 
 **Do not create the worker before the first successful web deploy.** The worker's first
