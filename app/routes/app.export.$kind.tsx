@@ -37,6 +37,8 @@ import { driftPage } from "../services/drift-queue.server";
 import { filenameSlug } from "../lib/reporting/csv";
 import { formatCount } from "../lib/format/display";
 import { activityFiltersFrom, baselineFiltersFrom, reconciliationFiltersFrom } from "../lib/reporting/export-filters";
+import { exportEverything } from "../services/data-export.server";
+import { actorFor } from "../lib/audit/actor";
 
 /** Rows read a query. Large enough to be few queries on a 100k-variant store. */
 export const EXPORT_PAGE = 2_000;
@@ -48,7 +50,7 @@ export const EXPORT_PAGE = 2_000;
 export const EXPORT_ROW_LIMIT = 250_000;
 
 export const loader = withGuard("/app/export/$kind", async ({ request, params }: LoaderFunctionArgs) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, session, sessionToken } = await authenticate.admin(request);
   const shop = await ensureShop(session.shop);
   const query = new URL(request.url).searchParams;
 
@@ -121,6 +123,30 @@ export const loader = withGuard("/app/export/$kind", async ({ request, params }:
         (page) => driftPage(shop.id, driftFiltersFrom(query), page, EXPORT_PAGE),
         driftCsv,
       );
+
+    // Everything Anchor keeps about the store, as one zip (#820). Recorded, as who took a copy
+    // of a store's whole pricing history is something the activity log should answer.
+    case "everything": {
+      const exported = await exportEverything(shop.id, shop.domain, shop.timezone);
+      await prisma.auditLogEntry.create({
+        data: {
+          shopId: shop.id,
+          actor: actorFor(sessionToken, session.shop),
+          action: "data.exported",
+          entity: "Shop",
+          entityId: shop.id,
+          after: Object.fromEntries(Object.entries(exported.counts).map(([file, count]) => [file, count.rows])) as never,
+        },
+      });
+      // Copied into a plain ArrayBuffer-backed view, which is what a Response body takes.
+      return new Response(new Uint8Array(exported.zip), {
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="${exported.filename}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
 
     default:
       return refuse(404, "There's no export by that name.");
