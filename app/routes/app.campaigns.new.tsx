@@ -24,6 +24,8 @@ import type { CampaignInput } from "../services/campaigns/types";
 import { StartConfirmationAsk } from "../components/campaign/StartConfirmation";
 import { formatScheduleInstant, type Schedule } from "../lib/scheduling/window";
 import { practiceWindowProblem, typedWindow, windowInputProblem } from "../lib/scheduling/window-input";
+import { recurrenceFromFields } from "../lib/scheduling/recurrence-input";
+import { RepeatFields } from "../components/campaign/RepeatFields";
 import { presetStartFor } from "../lib/scheduling/calendar";
 import { formatClock, formatCount, formatDay, formatWhen } from "../lib/format/display";
 import { PriceImportHistory } from "../components/imports/PriceImportHistory";
@@ -360,6 +362,13 @@ export const action = withGuard("/app/campaigns/new", async ({ request }: Action
     throw new AppError({ code: "VALIDATION", userMessage: `${windowProblem} Nothing was created.` });
   }
 
+  // Repeats (#815): the window typed is the first sale, and these say which days it comes back.
+  const repeating = recurrenceFromFields(
+    { repeat: read("repeat"), days: form.getAll("repeatDay").map(String), every: read("repeatEvery"), until: read("repeatUntil") },
+    { startUtc, endUtc, zone },
+  );
+  if (repeating.problem) throw new AppError({ code: "VALIDATION", userMessage: `${repeating.problem} Nothing was created.` });
+
   // A schedule needs a valid start. Anything else stays manual rather than being
   // half-scheduled, which would leave the merchant unsure whether it will fire.
   const schedule: Schedule | undefined = startUtc
@@ -371,6 +380,7 @@ export const action = withGuard("/app/campaigns/new", async ({ request }: Action
         ...(clockNotes.length > 0 ? { clockNotes } : {}),
         // The zone the times were typed in, so a later change of zone can say what moved.
         zone,
+        ...(repeating.recurrence ? { recurrence: repeating.recurrence } : {}),
       }
     : undefined;
 
@@ -1023,6 +1033,7 @@ export default function NewCampaign() {
           disabled={!timeZone || undefined}
         />
       </FieldGrid>
+      <RepeatFields disabled={!timeZone} />
       </Card>
       )}
 

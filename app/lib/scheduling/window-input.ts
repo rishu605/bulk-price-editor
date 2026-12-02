@@ -9,6 +9,8 @@
  * Each problem names the field, so the merchant knows which of four inputs to change.
  */
 
+import { formatDay } from "../format/display";
+import { describeRecurrence } from "./recurrence-rule";
 import {
   clockNote,
   formatScheduleInstant,
@@ -149,11 +151,15 @@ export function practiceWindowProblem(input: { start: string | null; end: string
 export function scheduledWindow(
   schedule: Schedule,
   timeZone: string,
-): { start: string; end: string; startText: string } | null {
+): { start: string; end: string; startText: string; repeats?: string } | null {
   if (schedule.kind !== "window") return null;
   return {
     start: utcToLocalInput(schedule.startAt, timeZone),
     end: utcToLocalInput(schedule.endAt, timeZone),
     startText: `${formatScheduleInstant(schedule.startAt, timeZone)} (${timeZone})`,
+    // How it repeats (#815), which new dates keep: they become the next sale's.
+    ...(schedule.recurrence
+      ? { repeats: describeRecurrence(schedule.recurrence, (date) => formatDay(`${date}T12:00:00.000Z`, "UTC")) }
+      : {}),
   };
 }

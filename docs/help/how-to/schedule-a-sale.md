@@ -51,12 +51,42 @@ has already ended, as for a sale that finished last month, applying it clears th
 first, as **Unschedule** does, and it runs until you revert it. The Apply dialog says which
 before you press it.
 
+## Repeating a sale
+
+Under the dates, **Repeats** turns the sale you typed into the first of a series:
+
+- **Every week**, on the days you tick. The first sale's day must be one of them.
+- **Every month, on the same day** as the first sale. On the 29th, 30th or 31st, a shorter
+  month uses its last day, so the sale still runs every month.
+- **Every few days**, every 1 to 366 days from the first sale.
+
+Each sale starts and ends at the times you typed, on your store's clock, even across a
+daylight-saving change: a 09:00 sale is at 09:00 in both summer and winter. Each one must
+end before the next starts. **Repeat until** is the last day a sale may start; leave it
+blank to repeat until you unschedule the campaign.
+
+The campaign runs one sale at a time. When a sale ends, the campaign is scheduled for the
+next one by itself, within a minute. Each sale is its own run in the history, so you can
+see what every one wrote and revert one on its own. Reverting a sale by hand ends that
+sale only; the next one still comes. To stop repeating, unschedule the campaign.
+
+The campaign's **Overview** lists the sales in the next 60 days. **Skip** one and it won't
+run, and the one after it moves up; **Don't skip** puts it back. The **Preview** tab shows
+what the next sale writes. Every sale prices from your baselines with the same rule, so
+each one writes the same prices unless your baselines change in between.
+
+**Edit dates** on a repeating campaign moves the next sale, and the series keeps repeating
+the same way from it.
+
 ## What happens if the app is down at the moment it should start
 
 It starts when the app recovers. Scheduled runs are due-based, not moment-based: the
 scheduler asks "what should have started by now", not "what starts exactly now".
 
 The same applies to reverts, which is the more important half.
+
+A repeating sale whose whole window passed while the app was down is not started late: the
+campaign moves on to the next sale and says, in its history, which one it missed.
 
 ## Seeing it in context
 
