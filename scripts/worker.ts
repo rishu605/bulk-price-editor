@@ -8,7 +8,8 @@
  * process means it can be restarted, scaled and rate-limited on its own, and a slow
  * campaign cannot tie up a request thread -- or another shop's pages (#803).
  *
- *   npm run worker
+ *   npm run worker      # the build's bundle, as Railway starts it
+ *   npm run worker:dev  # straight from the TypeScript, beside `npm run dev`
  */
 
 // First, before anything that reaches `db.server`: the client is built when that module is

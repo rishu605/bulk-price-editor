@@ -14,7 +14,8 @@
  * otherwise `DATABASE_URL`, exactly as before. Only migrations use the direct URL; the
  * app's own client always goes through `DATABASE_URL`. See `docs/deploying-to-railway.md`.
  *
- *   npm run setup   # prisma generate && tsx scripts/migrate.ts
+ *   npm run setup                  # prisma generate && tsx scripts/migrate.ts
+ *   node build/scripts/migrate.js  # the web image's boot (#1200)
  */
 
 import { spawnSync } from "node:child_process";

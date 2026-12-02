@@ -22,11 +22,11 @@ COPY . .
 
 # Generate the Prisma client into the image, not at boot.
 #
-# `npm run docker-start` runs `prisma generate && prisma migrate deploy` before starting,
-# so the web service produced its own client on every boot and the image never needed one.
-# The worker starts with `tsx scripts/worker.ts` and runs neither — so it imported
-# `db.server.ts`, found no generated client, and crashed on every deploy with
-# "@prisma/client did not initialize yet". Build succeeded, deploy succeeded, process died.
+# The web service used to run `prisma generate && prisma migrate deploy` before starting,
+# so it produced its own client on every boot and the image never needed one. The worker
+# ran neither — so it imported `db.server.ts`, found no generated client, and crashed on
+# every deploy with "@prisma/client did not initialize yet". Build succeeded, deploy
+# succeeded, process died.
 #
 # Generating here is also the right split on its own terms. `generate` produces code and
 # belongs to the build; `migrate` changes a database and belongs to exactly one service at
@@ -36,14 +36,19 @@ RUN npx prisma generate
 
 RUN npm run build
 
-# The default is the web service. The worker overrides it with `npm run worker`.
+# The default is the web service: migrate, then serve. The worker overrides it with
+# `node --enable-source-maps build/scripts/worker.js` (`npm run worker` runs the same).
 #
-# That command runs through `tsx`, which is why `tsx` is a dependency rather than a dev
-# dependency: with `--omit=dev` the worker image would build cleanly and then fail to
-# start, and it would fail only in the deployed environment, which is the worst place to
-# discover a missing package.
+# Each container runs one `node` process and nothing else (#1200). This used to be
+# `npm run docker-start`, which kept two npm processes resident beside the server for the
+# container's whole life, and the worker went through `tsx`, which added a launcher, an
+# esbuild service and a TypeScript loader. Idle, that was about half of each container's
+# memory, and memory held around the clock is most of what Railway bills. So the build
+# bundles the worker and the migration script into `build/scripts/` (`npm run
+# build:scripts`), and `exec` replaces the shell with the server. react-router-serve and
+# the worker both handle SIGTERM themselves, which they must as PID 1.
 #
-# Note what this does *not* do: migrate. `npm run docker-start` runs `prisma migrate
-# deploy` first, and it is the web service's job alone — two services racing the same
-# migration on deploy is a lock fight at best and a half-applied schema at worst.
-CMD ["npm", "run", "docker-start"]
+# Only the web service migrates. Two services racing the same migration on deploy is a
+# lock fight at best and a half-applied schema at worst, and the worker's command never
+# reaches it.
+CMD ["sh", "-c", "node build/scripts/migrate.js && exec ./node_modules/.bin/react-router-serve ./build/server/index.js"]

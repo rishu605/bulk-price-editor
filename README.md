@@ -70,7 +70,7 @@ npm run dev
 | Command | Does |
 |---|---|
 | `npm run dev` | Shopify CLI dev server with tunnel + hot reload |
-| `npm run worker` | The worker: queued runs, syncs and recaptures, and the scheduler tick. Run it beside `dev`, or a run of more than 50 variants, anything Flow starts and a catalogue sync stay Queued (D29) |
+| `npm run worker:dev` | The worker: queued runs, syncs and recaptures, and the scheduler tick. Run it beside `dev`, or a run of more than 50 variants, anything Flow starts and a catalogue sync stay Queued (D29). `npm run worker` runs the production bundle `npm run build` writes |
 | `npm run setup` | `prisma generate && prisma migrate deploy` |
 | `npm run typecheck` | React Router typegen + `tsc --noEmit` |
 | `npm run lint` | ESLint |

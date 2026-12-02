@@ -20,6 +20,13 @@ import { sourceOf } from "../testing/source";
 const ROOT = process.cwd();
 const runbook = sourceOf(ROOT, "docs/deploying-to-railway.md");
 
+/** The web service's start command: the image's CMD, as one string. */
+function webCommand(): string {
+  const cmd = sourceOf(ROOT, "Dockerfile").match(/^CMD\s+(\[.*\])\s*$/m);
+  expect(cmd, "the Dockerfile has no exec-form CMD").not.toBeNull();
+  return (JSON.parse(cmd![1]) as string[]).join(" ");
+}
+
 /** Every `process.env.X` the app or its scripts read. */
 function environmentKeys(): Set<string> {
   const keys = new Set<string>();
@@ -81,8 +88,12 @@ describe("the worker's Railway config", () => {
     ).toBeUndefined();
   });
 
-  it("starts the worker as a worker", () => {
-    expect(worker.deploy?.startCommand).toBe("npm run worker");
+  it("starts the worker as a worker, with the command `npm run worker` runs", () => {
+    // The same string in both places, so the file Railway once read and the script a person
+    // runs cannot start different things.
+    const scripts = JSON.parse(sourceOf(ROOT, "package.json")).scripts;
+    expect(worker.deploy?.startCommand).toBe(scripts.worker);
+    expect(worker.deploy?.startCommand).toBe("node --enable-source-maps build/scripts/worker.js");
   });
 
   it("builds both from the same Dockerfile", () => {
@@ -204,10 +215,30 @@ describe("the Railway runbook", () => {
     // fight at best and a half-applied schema at worst, so the worker's command must not
     // reach it.
     const scripts = JSON.parse(sourceOf(ROOT, "package.json")).scripts;
+    const cmd = webCommand();
 
-    expect(scripts["docker-start"]).toContain("setup");
+    expect(cmd.indexOf("build/scripts/migrate.js"), "the web service no longer migrates before serving").toBeGreaterThan(-1);
+    expect(cmd.indexOf("build/scripts/migrate.js")).toBeLessThan(cmd.indexOf("react-router-serve"));
     expect(scripts.worker).not.toContain("setup");
     expect(scripts.worker).not.toContain("migrate");
+  });
+
+  it("runs one node process per container, with nothing resident beside it (#1200)", () => {
+    // `npm run docker-start` kept two npm processes alive beside the server, and `tsx` gave
+    // the worker a launcher, an esbuild service and a loader: about half of each idle
+    // container's memory, billed around the clock.
+    const scripts = JSON.parse(sourceOf(ROOT, "package.json")).scripts;
+    const cmd = webCommand();
+
+    expect(cmd, "the web command starts through npm again").not.toMatch(/\bnpm\b|\bnpx\b/);
+    expect(cmd, "the shell stays resident unless it execs the server").toMatch(/exec \S*react-router-serve /);
+    expect(scripts.worker).toMatch(/^node /);
+    expect(scripts.worker).not.toContain("tsx");
+
+    // What both commands run is what the build writes.
+    expect(scripts.build).toContain("npm run build:scripts");
+    for (const entry of ["scripts/worker.ts", "scripts/migrate.ts"]) expect(scripts["build:scripts"]).toContain(entry);
+    expect(scripts["build:scripts"]).toContain("--outdir=build/scripts");
   });
 
   it("generates the Prisma client in the image, not at boot", () => {
@@ -231,13 +262,12 @@ describe("the Railway runbook", () => {
     expect(generateAt, "generate must come before the build").toBeLessThan(buildAt);
   });
 
-  it("ships the worker's runtime dependencies in the production image", () => {
-    // The worker starts through `tsx`. As a dev dependency it would build cleanly under
-    // `npm ci --omit=dev` and then fail to start — in the deployed environment, which is
-    // the worst place to discover a missing package.
+  it("ships what the build needs in the production image", () => {
+    // The image installs with `npm ci --omit=dev` and then builds, so a bundler that is only
+    // a dev dependency would fail the build -- or, reached only through another package,
+    // disappear the day that package stops depending on it.
     const pkg = JSON.parse(sourceOf(ROOT, "package.json"));
-    const binary = pkg.scripts.worker.split(" ")[0];
-
-    expect(pkg.dependencies).toHaveProperty(binary);
+    expect(pkg.scripts["build:scripts"].split(" ")[0]).toBe("esbuild");
+    expect(pkg.dependencies).toHaveProperty("esbuild");
   });
 });
