@@ -23,6 +23,8 @@ export interface ScheduledWindow {
   startText: string;
   /** How it repeats, when it does (#815): "Repeats every Monday." */
   repeats?: string;
+  /** Whether it starts early (#829). */
+  startEarly?: boolean;
 }
 
 /**
@@ -73,7 +75,15 @@ export function ScheduleModals({
    */
   confirm?: { unconfirmed: string; radius: BlastRadius | null } | null;
   busy?: boolean;
-  onSave: (fields: { startDate: string; startTime: string; endDate: string; endTime: string; confirmation: string }) => void;
+  onSave: (fields: {
+    startDate: string;
+    startTime: string;
+    endDate: string;
+    endTime: string;
+    confirmation: string;
+    /** "on" or "": the editor's checkbox, as a form posts it (#829). */
+    startEarly: string;
+  }) => void;
   onUnschedule: () => void;
   onCancel: () => void;
 }) {
@@ -86,6 +96,7 @@ export function ScheduleModals({
   const endDate = useRef<ElementRef<"s-date-field">>(null);
   const endTime = useRef<ElementRef<"s-text-field">>(null);
   const confirmation = useRef<ElementRef<"s-text-field">>(null);
+  const startEarly = useRef<ElementRef<"s-checkbox">>(null);
   const read = (field: { value?: string } | null) => String(field?.value ?? "").trim();
 
   return (
@@ -122,6 +133,13 @@ export function ScheduleModals({
               details="Defaults to the end of that day."
             />
           </FieldGrid>
+          <s-checkbox
+            ref={startEarly}
+            name="startEarly"
+            label="Start early, so prices are live at the start time"
+            details="Begins applying ahead of the start by how long this store's runs take."
+            checked={window.startEarly || undefined}
+          />
           {confirm ? (
             <StartConfirmationAsk
               unconfirmed={confirm.unconfirmed}
@@ -148,6 +166,7 @@ export function ScheduleModals({
               endDate: read(endDate.current),
               endTime: read(endTime.current),
               confirmation: read(confirmation.current),
+              startEarly: startEarly.current?.checked ? "on" : "",
             })
           }
         >

@@ -20,10 +20,11 @@ import { ownRecordOf } from "../../lib/campaigns/own-record";
 import { START_CONFIRMED_KEY, type StartConfirmation } from "../../lib/campaigns/start-confirmation";
 import { describeState, type CampaignState } from "../../lib/lifecycle/transitions";
 import type { AdminClient } from "../../lib/execution/sync-executor";
-import { formatScheduleInstant, handApplyClearsWindow, parseSchedule } from "../../lib/scheduling/window";
+import { formatScheduleInstant, handApplyClearsWindow, parseSchedule, scheduleWarnings, type Schedule } from "../../lib/scheduling/window";
 import { recurrenceFromFields } from "../../lib/scheduling/recurrence-input";
 import type { Recurrence } from "../../lib/scheduling/recurrence-rule";
 import { skipOccurrence } from "../recurrence.server";
+import { leadFor, runTimeWarnings, scopeRows } from "../run-estimate.server";
 import { windowInputProblem } from "../../lib/scheduling/window-input";
 import { windowInStoreZone } from "../shop-timezone.server";
 import { noteCampaign, transitionCampaign } from "./lifecycle.server";
@@ -167,6 +168,8 @@ export async function reschedule(
   confirmation?: StartConfirmation,
   /** How the new dates repeat (#815): the new first sale's rule, or none. */
   recurrence?: Recurrence,
+  /** Start early (#829): how far ahead, or true with no rate to measure yet; undefined is off. */
+  early?: { applyLeadMinutes: number | null },
 ): Promise<string> {
   const campaign = await scheduled(shopId, campaignId);
   const previous = (campaign.schedule ?? {}) as Record<string, unknown>;
@@ -187,6 +190,7 @@ export async function reschedule(
         zone: window.zone,
         ...(confirmation ? { [START_CONFIRMED_KEY]: confirmation } : {}),
         ...(recurrence ? { recurrence } : {}),
+        ...(early ? { startEarly: true, ...(early.applyLeadMinutes ? { applyLeadMinutes: early.applyLeadMinutes } : {}) } : {}),
       } as never,
       startAt: new Date(window.startUtc),
       endAt: window.endUtc ? new Date(window.endUtc) : null,
@@ -310,10 +314,30 @@ export async function scheduleAction(
       return { ok: false, message: `${start.unconfirmed} Type “apply” in the box to confirm it as it is now. The dates were not changed.` };
     }
 
-    const message = await reschedule(shopId, campaignId, { ...window, startUtc: window.startUtc, zone }, actor, start.confirmation, repeating.recurrence);
+    // Start early (#829): the dialog's checkbox, or from a form without it, what it had. Its
+    // lead is worked out again, from the scope and the store's run rate as they are now.
+    const early = form.has("startEarly") ? field("startEarly") === "on" : previous.kind === "window" && previous.startEarly === true;
+    const lead = early && stored ? await leadFor(shopId, await scopeRows(shopId, stored)) : null;
+    const message = await reschedule(
+      shopId,
+      campaignId,
+      { ...window, startUtc: window.startUtc, zone },
+      actor,
+      start.confirmation,
+      repeating.recurrence,
+      early ? { applyLeadMinutes: lead } : undefined,
+    );
     return { ok: true, message: [message, ...window.clockNotes].join(" ") };
   } catch (error) {
     if (error instanceof AppError && error.code === "VALIDATION") return { ok: false, message: error.userMessage };
     throw error;
   }
+}
+
+/**
+ * What the campaign page warns about its schedule: the window's own shape, and, before it
+ * starts, a window shorter than this store's runs are likely to take (#829).
+ */
+export async function pageScheduleWarnings(shopId: string, schedule: Schedule, state: CampaignState, rows: number): Promise<string[]> {
+  return [...scheduleWarnings(schedule), ...(state === "SCHEDULED" ? await runTimeWarnings(shopId, schedule, rows) : [])];
 }

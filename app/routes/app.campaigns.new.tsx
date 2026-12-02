@@ -26,6 +26,7 @@ import { formatScheduleInstant, type Schedule } from "../lib/scheduling/window";
 import { practiceWindowProblem, typedWindow, windowInputProblem } from "../lib/scheduling/window-input";
 import { recurrenceFromFields } from "../lib/scheduling/recurrence-input";
 import { RepeatFields } from "../components/campaign/RepeatFields";
+import { leadFor, scopeRows } from "../services/run-estimate.server";
 import { presetStartFor } from "../lib/scheduling/calendar";
 import { formatClock, formatCount, formatDay, formatWhen } from "../lib/format/display";
 import { PriceImportHistory } from "../components/imports/PriceImportHistory";
@@ -461,6 +462,15 @@ export const action = withGuard("/app/campaigns/new", async ({ request }: Action
   }
 
   const campaign = await createCampaign(shop.id, input, { actor });
+  // Start early (#829, opt-in): how far ahead to begin applying, from this store's run rate and
+  // the scope as it is now. Kept as the choice when there is no rate yet, and said on its page.
+  if (schedule && read("startEarly") === "on") {
+    const lead = await leadFor(shop.id, await scopeRows(shop.id, campaign));
+    await prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { schedule: { ...(campaign.schedule as object), startEarly: true, ...(lead ? { applyLeadMinutes: lead } : {}) } as never },
+    });
+  }
   // Who typed the word for floors below the store's, and what they went below (#816).
   await recordLoosening(shop.id, campaign.id, actor, floors);
   // Planned in the background as it is created when its scope is too large to plan as its
@@ -1034,6 +1044,12 @@ export default function NewCampaign() {
         />
       </FieldGrid>
       <RepeatFields disabled={!timeZone} />
+      <s-checkbox
+        name="startEarly"
+        label="Start early, so prices are live at the start time"
+        details="A large campaign's prices go live when its apply finishes. This begins applying ahead of the start by how long this store's runs take, so some products show the sale price a few minutes early."
+        disabled={!timeZone || undefined}
+      />
       </Card>
       )}
 

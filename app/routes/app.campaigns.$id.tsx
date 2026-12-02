@@ -10,12 +10,12 @@ import { campaignRuns, runToResume, startRun } from "../services/campaigns/index
 import { campaignPagePlan } from "../services/campaigns/plan-summary.server";
 import { runResponse } from "../lib/campaigns/run-response";
 import { ResultBanner } from "../components/ResultBanner";
-import { describeSchedule, formatScheduleInstant, parseSchedule, scheduleWarnings } from "../lib/scheduling/window";
+import { describeSchedule, formatScheduleInstant, parseSchedule } from "../lib/scheduling/window";
 import { occurrenceRows } from "../lib/scheduling/occurrence-view";
 import { startConfirmationView } from "../lib/campaigns/start-confirmation";
 import { scheduledWindow } from "../lib/scheduling/window-input";
 import { zoneShiftOf } from "../lib/scheduling/zone-shift";
-import { scheduleAction } from "../services/campaigns/schedule-control.server";
+import { pageScheduleWarnings, scheduleAction } from "../services/campaigns/schedule-control.server";
 import { floorsAction, floorsOf } from "../services/campaigns/floors.server";
 import { RunHistoryTable } from "../components/RunHistoryTable";
 import { rowsToShow } from "../components/RollbackReportTable";
@@ -100,7 +100,7 @@ export const loader = withGuard("/app/campaigns/$id", async ({ request, params }
   const schedule = parseSchedule(record.schedule);
   const scheduleText = describeSchedule(schedule, shop.timezone, state);
   const window = state === "SCHEDULED" ? scheduledWindow(schedule, shop.timezone) : null; // #760
-  const warnings = scheduleWarnings(schedule);
+  const warnings = await pageScheduleWarnings(shop.id, schedule, state, preview.counts.planned); // and a short window's (#829)
   const zoneShift = zoneShiftOf(schedule, state, shop.timezone, new Date()); // its times read differently now (#799)
 
   // Show the newest run's ledger inline. The first question after a run is always

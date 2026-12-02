@@ -51,6 +51,15 @@ export type Schedule =
        * end; one without is not read as repeating.
        */
       recurrence?: Recurrence;
+      /**
+       * Start early (#829, opt-in): begin applying this many minutes before `startAt`, so a
+       * large campaign's prices are live at the time advertised rather than when its apply
+       * finishes. From the store's own run rate when it was set (`applyLeadMinutes` in
+       * `run-estimate.ts`); `startEarly` without it is the choice made before there was a run
+       * to measure, which starts on time.
+       */
+      startEarly?: boolean;
+      applyLeadMinutes?: number;
     };
 
 export const DEFAULT_REVERT_BUFFER_MINUTES = 5;
@@ -103,6 +112,10 @@ export function parseSchedule(raw: unknown): Schedule {
     ...(clockNotes.length > 0 ? { clockNotes } : {}),
     ...(typeof value.zone === "string" && value.zone ? { zone: value.zone } : {}),
     ...(endAt && parseRecurrence(value.recurrence) ? { recurrence: parseRecurrence(value.recurrence) } : {}),
+    ...(value.startEarly === true ? { startEarly: true } : {}),
+    ...(value.startEarly === true && Number.isInteger(value.applyLeadMinutes) && (value.applyLeadMinutes as number) > 0
+      ? { applyLeadMinutes: value.applyLeadMinutes as number }
+      : {}),
   };
 }
 
@@ -133,7 +146,8 @@ export function dueTransition(state: ScheduleState, now: Date): Transition | nul
     return status === "ACTIVE" || status === "PARTIAL" || status === "HELD" ? "revert" : null;
   }
 
-  if (millis >= start) {
+  // Brought forward by its lead when it starts early (#829); its run key is still its start.
+  if (millis >= start - (schedule.applyLeadMinutes ?? 0) * 60_000) {
     return status === "SCHEDULED" ? "apply" : null;
   }
 
@@ -327,7 +341,7 @@ export function describeSchedule(
   if (ended) return `${was} Its window ended before it was applied, so ${RUNS_WITH_NO_END}`;
 
   const start = `Starts ${format(schedule.startAt)}`;
-  if (!schedule.endAt) return `${start} (${timeZone}). Runs until you revert it.`;
+  if (!schedule.endAt) return `${start} (${timeZone}). Runs until you revert it.${earlyText(schedule)}`;
 
   // Its revert was due while it is still applying (#1056): it does not begin early, it waits.
   const revertDue = revertMoment(schedule);
@@ -341,8 +355,17 @@ export function describeSchedule(
   const buffer = schedule.revertBufferMinutes ?? DEFAULT_REVERT_BUFFER_MINUTES;
   return (
     `${start}, reverts ${format(schedule.endAt)} (${timeZone}). ` +
-    `Reverting begins ${countOf(buffer, "minute")} early so prices are back before the window closes.`
+    `Reverting begins ${countOf(buffer, "minute")} early so prices are back before the window closes.` +
+    earlyText(schedule)
   );
+}
+
+/** What Start early does to this window, as the end of the sentence (#829). */
+function earlyText(schedule: Extract<Schedule, { kind: "window" }>): string {
+  if (!schedule.startEarly) return "";
+  return schedule.applyLeadMinutes
+    ? ` Applying begins about ${countOf(schedule.applyLeadMinutes, "minute")} before the start, so prices are live by then.`
+    : " Start early is on, but this store has no finished runs to measure yet, so it starts at its start time.";
 }
 
 /**
