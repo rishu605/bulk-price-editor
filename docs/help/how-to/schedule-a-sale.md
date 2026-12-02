@@ -51,6 +51,19 @@ has already ended, as for a sale that finished last month, applying it clears th
 first, as **Unschedule** does, and it runs until you revert it. The Apply dialog says which
 before you press it.
 
+## Starting early, and windows shorter than the run
+
+A large campaign's prices go live when its apply finishes, which on a big catalogue can be
+twenty minutes after the start. Tick **Start early** under the dates and Anchor begins
+applying ahead of the start, by how long this store's own runs have taken for that many
+prices. The prices are then live at the time you advertised, and some products show the
+sale price a few minutes early. Until the store has finished a couple of runs to measure,
+it starts at its start time, and the campaign's page says so.
+
+If a window is shorter than applying and reverting is likely to take on this store, the
+campaign's page says so on its Schedule card, with the numbers. It is still saved: you may
+know something the estimate doesn't.
+
 ## Repeating a sale
 
 Under the dates, **Repeats** turns the sale you typed into the first of a series:

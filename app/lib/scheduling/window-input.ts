@@ -151,7 +151,7 @@ export function practiceWindowProblem(input: { start: string | null; end: string
 export function scheduledWindow(
   schedule: Schedule,
   timeZone: string,
-): { start: string; end: string; startText: string; repeats?: string } | null {
+): { start: string; end: string; startText: string; repeats?: string; startEarly?: boolean } | null {
   if (schedule.kind !== "window") return null;
   return {
     start: utcToLocalInput(schedule.startAt, timeZone),
@@ -161,5 +161,6 @@ export function scheduledWindow(
     ...(schedule.recurrence
       ? { repeats: describeRecurrence(schedule.recurrence, (date) => formatDay(`${date}T12:00:00.000Z`, "UTC")) }
       : {}),
+    ...(schedule.startEarly ? { startEarly: true } : {}),
   };
 }

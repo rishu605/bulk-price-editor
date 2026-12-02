@@ -50,7 +50,8 @@ describe("the schedule's timezone line", () => {
 
   it("says so when Shopify did not answer, and takes the dates away", () => {
     expect(EDITOR).toMatch(/couldn&rsquo;t read your store&rsquo;s time zone from Shopify/);
-    expect(EDITOR.match(/disabled=\{!timeZone \|\| undefined\}/g)).toHaveLength(4);
+    // The four date fields, and Start early (#829), which means nothing without a clock.
+    expect(EDITOR.match(/disabled=\{!timeZone \|\| undefined\}/g)).toHaveLength(5);
   });
 });
 
