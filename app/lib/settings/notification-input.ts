@@ -14,6 +14,9 @@
 /** The field's label, shared by the field and its refusal. */
 export const SEND_TO_LABEL = "Send to";
 
+/** The label of a staff member's own address (#820), likewise. */
+export const MY_ADDRESS_LABEL = "Your own address";
+
 /**
  * One address: something, an "@", and a domain with a dot in it. Not RFC 5322 -- the mail
  * provider is the real judge -- but enough to refuse a typo, and anything that is several
@@ -32,22 +35,34 @@ export function notificationEmailFrom(value: FormDataEntryValue | null): string 
 }
 
 export interface NotificationInputProblem {
-  field: "email";
+  field: "email" | "myEmail";
   message: string;
 }
 
-/** What is wrong with the typed address, or an empty list. A form without the field has nothing wrong. */
+/**
+ * What is wrong with the typed addresses -- the store's, and a staff member's own (#820) -- or
+ * an empty list. A form without a field has nothing wrong with it.
+ */
 export function notificationInputProblems(read: (name: string) => FormDataEntryValue | null): NotificationInputProblem[] {
-  const value = read("email");
-  if (value === null || notificationEmailFrom(value) !== undefined) return [];
+  return [
+    problemWith(read("email"), "email", SEND_TO_LABEL, "turn emails off"),
+    problemWith(read("myEmail"), "myEmail", MY_ADDRESS_LABEL, "stop your own emails"),
+  ].filter((problem): problem is NotificationInputProblem => problem !== null);
+}
+
+function problemWith(
+  value: FormDataEntryValue | null,
+  field: NotificationInputProblem["field"],
+  label: string,
+  blankMeans: string,
+): NotificationInputProblem | null {
+  if (value === null || notificationEmailFrom(value) !== undefined) return null;
 
   const typed = String(value).trim();
-  return [
-    {
-      field: "email",
-      message: SEVERAL.test(typed)
-        ? `${SEND_TO_LABEL} takes one address, and “${typed}” is more than one. Enter one, such as a shared inbox, or leave it blank to turn emails off.`
-        : `${SEND_TO_LABEL} must be an email address, such as ops@yourshop.com, or blank to turn emails off. “${typed}” is not.`,
-    },
-  ];
+  return {
+    field,
+    message: SEVERAL.test(typed)
+      ? `${label} takes one address, and “${typed}” is more than one. Enter one, such as a shared inbox, or leave it blank to ${blankMeans}.`
+      : `${label} must be an email address, such as ops@yourshop.com, or blank to ${blankMeans}. “${typed}” is not.`,
+  };
 }

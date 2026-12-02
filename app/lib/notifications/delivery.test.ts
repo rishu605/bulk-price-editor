@@ -36,6 +36,7 @@ const delivery = (outcome: DeliveryOutcome, over: Partial<Delivery> = {}): Deliv
   status: null,
   runId: "run_1",
   at: AT,
+  audience: "store",
   ...over,
 });
 
@@ -57,6 +58,13 @@ describe("the stored entry", () => {
     const after = JSON.stringify(deliveryEntry(reverted, "sent", { to: "ops@shop.com" }));
     expect(after).not.toMatch(/\d+\.\d{2}/);
     expect(after).not.toContain("counts");
+  });
+
+  it("says whose address it went to: the store's unless marked as a person's own (#820)", () => {
+    const staff = deliveryEntry(reverted, "sent", { to: "ana@shop.com", runId: "run_1", audience: "staff" });
+    expect(readDelivery(staff, AT)).toEqual(delivery("sent", { to: "ana@shop.com", audience: "staff" }));
+    // Every entry written before #820 is the store's.
+    expect(readDelivery(deliveryEntry(reverted, "sent", { to: "ops@shop.com" }), AT)?.audience).toBe("store");
   });
 
   it("ignores entries it did not write", () => {
