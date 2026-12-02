@@ -120,6 +120,7 @@ model Shop {
   recaptures       BaselineRecapture[]
   planSummaries    PlanSummary[]
   leases           ShopLease[]
+  staffNotifications StaffNotificationPreference[]
 
   @@index([uninstalledAt])
   @@map("shops")
@@ -1205,6 +1206,38 @@ model AuditLogEntry {
   @@index([shopId, createdAt])
   @@index([shopId, action])
   @@map("audit_log")
+}
+
+/// One staff member's own email notifications (#820, PRD A-4.7 "per-user preferences").
+///
+/// Beside the store's one address in `shops.settings.notifications`, not instead of it: a
+/// store that set an address keeps getting what it chose. Keyed by the staff id the session
+/// token carries (`staff:<sub>`, as the audit log records it), because offline tokens give
+/// the app no staff email or name to key on. Each person edits only their own row.
+model StaffNotificationPreference {
+  id String @id @default(cuid())
+
+  shopId  String
+  /// The audit actor form, `staff:<sub>`.
+  staffId String
+  email   String
+
+  onCompletion       Boolean @default(false)
+  onPartialOrFailure Boolean @default(true)
+  onDrift            Boolean @default(true)
+  onRevert           Boolean @default(true)
+  weeklyDigest       Boolean @default(false)
+
+  /// When this person turned the weekly summary on: their first one is a week after it (#713).
+  digestEnabledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, staffId])
+  @@map("staff_notification_preferences")
 }
 
 /// The scheduler's own liveness, which nothing else in the system can stand in for.

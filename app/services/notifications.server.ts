@@ -22,6 +22,7 @@ import { logger } from "../lib/logging/logger";
 import { compose, type Notification } from "../lib/notifications/templates";
 import { campaignUrl, driftUrl } from "../lib/notifications/campaign-link";
 import { preferenceFor, switchedOn } from "../lib/notifications/choices";
+import { readStaffPreferences, staffRecipientsFor } from "./staff-notifications.server";
 import {
   deliveryEntry,
   NOTIFICATION_DELIVERY,
@@ -181,31 +182,72 @@ export async function notify(
   // Not while this deployment cannot send email at all: nothing was attempted, the app does not
   // offer email then, and a line per run saying so filled the Activity log with a feature it
   // does not show (#1118). Every other outcome is kept, as #1121 keeps them.
-  if (result.reason !== "unconfigured") await recordDelivery(shopId, notification, result, context.runId);
+  if (result.reason !== "unconfigured") {
+    await recordDelivery(shopId, notification, result, context.runId);
+    await deliverToStaff(shopId, notification, result, context.runId);
+  }
   return result;
 }
 
 async function deliver(shopId: string, notification: Notification): Promise<DeliveryResult> {
   try {
     if (!mailConfigured()) return { sent: false, reason: "unconfigured" };
-    const apiKey = process.env.RESEND_API_KEY;
-    const from = process.env.NOTIFICATION_FROM_EMAIL;
 
     const preferences = await readPreferences(shopId);
     if (!preferences.email) return { sent: false, reason: "no-recipient" };
     if (!wants(preferences, notification)) return { sent: false, reason: "muted", to: preferences.email };
 
+    return await send(shopId, notification, preferences.email);
+  } catch (error) {
+    logger.warn("notification threw", {
+      shopId,
+      kind: notification.kind,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { sent: false, reason: "failed" };
+  }
+}
+
+/**
+ * Then everybody who asked for it themselves (#820), after the store's address and never
+ * instead of it. What `notify` returns stays the store address's outcome, which the campaign
+ * page and the test button report. An address the store's send already went to is not sent
+ * twice; one the store muted this kind for still is, because that person asked for it.
+ */
+async function deliverToStaff(
+  shopId: string,
+  notification: Notification,
+  store: DeliveryResult,
+  runId: string | undefined,
+): Promise<void> {
+  try {
+    const attempted = store.sent || store.reason === "failed" ? (store.to ?? null) : null;
+    for (const to of await staffRecipientsFor(shopId, notification, attempted)) {
+      await recordDelivery(shopId, notification, await send(shopId, notification, to), runId, "staff");
+    }
+  } catch (error) {
+    logger.warn("staff notifications threw", {
+      shopId,
+      kind: notification.kind,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** One email to one address. Never throws: a refusal or an exception is a `failed` result. */
+async function send(shopId: string, notification: Notification, to: string): Promise<DeliveryResult> {
+  try {
     const email = compose(await withLink(shopId, notification));
 
     const response = await fetch(RESEND_ENDPOINT, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from,
-        to: [preferences.email],
+        from: process.env.NOTIFICATION_FROM_EMAIL,
+        to: [to],
         subject: email.subject,
         text: email.text,
       }),
@@ -219,18 +261,18 @@ async function deliver(shopId: string, notification: Notification): Promise<Deli
         kind: notification.kind,
         status: response.status,
       });
-      return { sent: false, reason: "failed", to: preferences.email, status: response.status };
+      return { sent: false, reason: "failed", to, status: response.status };
     }
 
     logger.info("notification sent", { shopId, kind: notification.kind });
-    return { sent: true, to: preferences.email };
+    return { sent: true, to };
   } catch (error) {
     logger.warn("notification threw", {
       shopId,
       kind: notification.kind,
       error: error instanceof Error ? error.message : String(error),
     });
-    return { sent: false, reason: "failed" };
+    return { sent: false, reason: "failed", to };
   }
 }
 
@@ -273,6 +315,8 @@ async function recordDelivery(
   notification: Notification,
   result: DeliveryResult,
   runId: string | undefined,
+  /** A staff member's own address (#820), rather than the store's. */
+  audience?: "staff",
 ): Promise<void> {
   try {
     const campaignId = "campaignId" in notification ? notification.campaignId : null;
@@ -286,6 +330,7 @@ async function recordDelivery(
           to: result.to,
           status: result.status,
           runId,
+          audience,
         }) as never,
       },
     });
@@ -298,10 +343,19 @@ async function recordDelivery(
   }
 }
 
-/** The shop's most recent email outcomes, newest first. */
-export async function recentDeliveries(shopId: string, take = 25): Promise<Delivery[]> {
+/**
+ * The shop's most recent email outcomes, newest first: the store address's, or with `to`, the
+ * ones sent to one person's own address (#820).
+ */
+export async function recentDeliveries(shopId: string, take = 25, to?: string): Promise<Delivery[]> {
   const entries = await prisma.auditLogEntry.findMany({
-    where: { shopId, action: NOTIFICATION_DELIVERY },
+    where: {
+      shopId,
+      action: NOTIFICATION_DELIVERY,
+      ...(to
+        ? { AND: [{ after: { path: ["audience"], equals: "staff" } }, { after: { path: ["to"], equals: to } }] }
+        : { NOT: { after: { path: ["audience"], equals: "staff" } } }),
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take,
     select: { after: true, createdAt: true },
@@ -320,10 +374,16 @@ export async function deliveriesByRun(shopId: string, campaignId: string, since:
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { after: true, createdAt: true },
   });
+  // The store address's outcome, newest first, as before #820. A run whose store email did not
+  // go but reached somebody's own address says that instead: the question the run history
+  // answers is whether anyone was told.
+  const rank = (delivery: Delivery) => (delivery.outcome === "sent" ? 2 : 0) + (delivery.audience === "store" ? 1 : 0);
   const byRun = new Map<string, Delivery>();
   for (const entry of entries) {
     const delivery = readDelivery(entry.after, entry.createdAt);
-    if (delivery?.runId) byRun.set(delivery.runId, delivery);
+    if (!delivery?.runId) continue;
+    const held = byRun.get(delivery.runId);
+    if (!held || rank(delivery) >= rank(held)) byRun.set(delivery.runId, delivery);
   }
   return byRun;
 }
@@ -356,6 +416,38 @@ export async function sendTestEmail(shopId: string, shopName: string): Promise<{
 
   const preferences = await readPreferences(shopId);
   const result = await notify(shopId, { kind: "test", shopName, switchedOn: switchedOn(preferences) });
+  return { ok: result.sent, message: testEmailMessage(result) };
+}
+
+/**
+ * Sends a test to the signed-in staff member's own saved address (#820), as the store's test
+ * does for the store's, and on the same thirty-second limit per address.
+ */
+export async function sendStaffTestEmail(
+  shopId: string,
+  shopName: string,
+  staffId: string,
+): Promise<{ ok: boolean; message: string }> {
+  const mine = await readStaffPreferences(shopId, staffId);
+  if (!mine) return { ok: false, message: "Save your own address first. A test goes to the saved address." };
+  if (!mailConfigured()) return { ok: false, message: testEmailMessage({ sent: false, reason: "unconfigured" }) };
+
+  const recent = await prisma.auditLogEntry.findFirst({
+    where: {
+      shopId,
+      action: NOTIFICATION_DELIVERY,
+      createdAt: { gte: new Date(Date.now() - TEST_EMAIL_INTERVAL_MS) },
+      AND: [{ after: { path: ["kind"], equals: "test" } }, { after: { path: ["to"], equals: mine.email } }],
+    },
+    select: { id: true },
+  });
+  if (recent) {
+    return { ok: false, message: "A test email was sent less than 30 seconds ago. Give it a minute to arrive before sending another." };
+  }
+
+  const notification: Notification = { kind: "test", shopName, switchedOn: switchedOn(mine) };
+  const result = await send(shopId, notification, mine.email);
+  await recordDelivery(shopId, notification, result, undefined, "staff");
   return { ok: result.sent, message: testEmailMessage(result) };
 }
 

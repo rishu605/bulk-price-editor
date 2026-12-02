@@ -65,3 +65,16 @@ describe("notificationInputProblems", () => {
     expect(problem?.message).toContain("more than one");
   });
 });
+
+describe("a staff member's own address (#820)", () => {
+  const mine = (value: string | null) => notificationInputProblems((name) => (name === "myEmail" ? value : null));
+
+  it("is checked like the store's, and named as theirs", () => {
+    expect(mine("ana@shop.com")).toEqual([]);
+    expect(mine("")).toEqual([]);
+    const [problem] = mine("ana");
+    expect(problem?.field).toBe("myEmail");
+    expect(problem?.message).toContain("Your own address");
+    expect(problem?.message).toContain("stop your own emails");
+  });
+});

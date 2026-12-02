@@ -34,6 +34,8 @@ export interface Delivery {
   runId: string | null;
   /** When, as an ISO string. */
   at: string;
+  /** The store's address, or a staff member's own (#820). */
+  audience: "store" | "staff";
 }
 
 const KINDS: ReadonlySet<string> = new Set<NotificationKind>([
@@ -54,13 +56,14 @@ const OUTCOMES: ReadonlySet<string> = new Set<DeliveryOutcome>(["sent", "unconfi
 export function deliveryEntry(
   notification: Notification,
   outcome: DeliveryOutcome,
-  detail: { to?: string | null; status?: number; runId?: string },
+  detail: { to?: string | null; status?: number; runId?: string; audience?: "staff" },
 ): Record<string, string | number> {
   const entry: Record<string, string | number> = { kind: notification.kind, outcome };
   if ("campaignName" in notification) entry.campaign = notification.campaignName;
   if (detail.to) entry.to = detail.to;
   if (detail.status !== undefined) entry.status = detail.status;
   if (detail.runId) entry.runId = detail.runId;
+  if (detail.audience) entry.audience = detail.audience;
   return entry;
 }
 
@@ -80,6 +83,7 @@ export function readDelivery(after: unknown, createdAt: Date | string): Delivery
     status: typeof value.status === "number" ? value.status : null,
     runId: text("runId"),
     at: new Date(createdAt).toISOString(),
+    audience: value.audience === "staff" ? "staff" : "store",
   };
 }
 

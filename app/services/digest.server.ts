@@ -12,6 +12,7 @@
 import prisma from "../db.server";
 import { logger } from "../lib/logging/logger";
 import { digestEnabledAt, notify, readPreferences } from "./notifications.server";
+import { staffDigestSince } from "./staff-notifications.server";
 import { LANDED } from "../lib/execution/landed";
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -33,8 +34,13 @@ export async function sendDueDigests(now: Date = new Date()): Promise<number> {
 
   for (const shop of shops) {
     try {
+      // The store's address, or anybody who asked for it themselves (#820). One digest a week
+      // per store, sent to everyone who wants it: a person who turns it on joins the store's
+      // week rather than starting one of their own.
       const preferences = await readPreferences(shop.id);
-      if (!preferences.weeklyDigest || !preferences.email) continue;
+      const storeWants = preferences.weeklyDigest && preferences.email !== null;
+      const staff = await staffDigestSince(shop.id);
+      if (!storeWants && !staff.wanted) continue;
 
       const lastSent = await prisma.auditLogEntry.findFirst({
         where: { shopId: shop.id, action: "notification.digest" },
@@ -46,7 +52,10 @@ export async function sendDueDigests(now: Date = new Date()): Promise<number> {
       // getting a digest of that day, which would be an empty email as a welcome. It used to
       // take "a week ago" as the start, so the first one went on the very next tick (#713).
       // One turned on before the date was recorded counts from its install.
-      const since = lastSent?.createdAt ?? digestEnabledAt(shop.settings) ?? shop.installedAt;
+      const enabledAt = [storeWants ? digestEnabledAt(shop.settings) : null, staff.enabledAt]
+        .filter((at): at is Date => at !== null)
+        .sort((a, b) => a.getTime() - b.getTime())[0];
+      const since = lastSent?.createdAt ?? enabledAt ?? shop.installedAt;
       if (now.getTime() - since.getTime() < WEEK_MS) continue;
 
       const [campaignsRun, variantsChanged, driftOpen, partialRuns] = await Promise.all([

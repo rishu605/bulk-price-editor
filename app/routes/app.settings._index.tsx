@@ -50,10 +50,13 @@ import {
 import { SPACE } from "../lib/ui/spacing";
 import { Secondary } from "../components/Type";
 import { Card } from "../components/Card";
+import { MyNotifications } from "../components/MyNotifications";
+import { isStaff, readStaffPreferences, staffRecipientCount, writeStaffPreferences } from "../services/staff-notifications.server";
 
 export const loader = withGuard("/app/settings", async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session, sessionToken } = await authenticate.admin(request);
   const shop = await ensureShop(session.shop);
+  const actor = actorFor(sessionToken, session.shop);
 
   const [settings, currency, withCost, variants, notifications, marketCurrencies, deliveries] =
     await Promise.all([
@@ -71,6 +74,10 @@ export const loader = withGuard("/app/settings", async ({ request }: LoaderFunct
       }),
       recentDeliveries(shop.id),
     ]);
+
+  // The signed-in person's own emails (#820), when the session token names one.
+  const mine = await readStaffPreferences(shop.id, actor);
+  const myLast = mine ? lastEmailLines(await recentDeliveries(shop.id, 25, mine.email), shop.timezone) : null;
 
   // Every currency this store actually prices in. Only these are offered: a list of
   // all 180 world currencies would bury the two or three that matter.
@@ -97,6 +104,9 @@ export const loader = withGuard("/app/settings", async ({ request }: LoaderFunct
     mailConfigured: mailConfigured(),
     // What happened to the last email, so a saved address can be seen to work (#1121).
     lastEmail: lastEmailLines(deliveries, shop.timezone),
+    staff: isStaff(actor)
+      ? { mine, people: await staffRecipientCount(shop.id), lastSent: myLast ? myLast.problem ?? myLast.sent : null }
+      : null,
   };
 });
 
@@ -180,6 +190,25 @@ export const action = withGuard("/app/settings", async ({ request }: ActionFunct
     );
   }
 
+  // A staff member's own emails (#820), from a form that showed them. Blank removes them.
+  if (form.has("myEmail") && isStaff(actor)) {
+    const email = notificationEmailFrom(form.get("myEmail"));
+    await writeStaffPreferences(
+      shop.id,
+      actor,
+      email
+        ? {
+            email,
+            onCompletion: form.get("mine.onCompletion") === "on",
+            onPartialOrFailure: form.get("mine.onPartialOrFailure") === "on",
+            onDrift: form.get("mine.onDrift") === "on",
+            onRevert: form.get("mine.onRevert") === "on",
+            weeklyDigest: form.get("mine.weeklyDigest") === "on",
+          }
+        : null,
+    );
+  }
+
   return {
     ok: true,
     message: "Settings saved.",
@@ -222,6 +251,7 @@ export default function Settings() {
     notifications,
     mailConfigured,
     lastEmail,
+    staff,
   } = useLoaderData<typeof loader>();
   const fetcher = useFetcher<ActionData>();
   const tester = useFetcher<TestResult>();
@@ -566,6 +596,16 @@ export default function Settings() {
                 />
               ))}
             </s-stack>
+
+          {staff ? (
+            <MyNotifications
+              mine={staff.mine}
+              people={staff.people}
+              lastSent={staff.lastSent}
+              error={errors.myEmail}
+              formRef={formRef}
+            />
+          ) : null}
 
           <s-paragraph>
             <s-text>
