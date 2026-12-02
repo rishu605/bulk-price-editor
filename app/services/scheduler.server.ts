@@ -11,6 +11,7 @@
 import { SCHEDULER_ACTOR } from "../lib/audit/actor";
 import prisma from "../db.server";
 import { dueTransition, parseSchedule, type Transition } from "../lib/scheduling/window";
+import { rearmRecurring } from "./recurrence.server";
 import { IS_PRACTICE, isPractice } from "./campaigns/model.server";
 import { unschedule } from "./campaigns/schedule-control.server";
 import { inlineWork } from "./campaigns/run.server";
@@ -46,6 +47,8 @@ export interface TickResult {
   enrolled: number;
   /** Runs whose process died and which this tick marked visibly partial. */
   reclaimed: number;
+  /** Recurring campaigns moved on to their next occurrence this tick (#815). */
+  rearmed: number;
   /** Weekly summaries sent this tick. */
   digests: number;
   /** Shops whose mirror was sampled and checked against Shopify this tick. */
@@ -85,6 +88,7 @@ export async function tick(
     reverted: 0,
     enrolled: 0,
     reclaimed: 0,
+    rearmed: 0,
     digests: 0,
     audited: 0,
     alerts: 0,
@@ -114,6 +118,10 @@ export async function tick(
   // Before the work below, which can hold this tick for as long as one apply takes when the
   // tick was given no queue and runs it itself.
   await noteEndingLate(now);
+
+  // Recurring campaigns whose occurrence is over move on to the next (#815), before the
+  // query below reads which are Scheduled: a re-armed one is then due the moment it should be.
+  result.rearmed = await rearmRecurring(now);
 
   // HELD too: a held campaign's prices are still live, and its window still ends. Leaving
   // it out meant a sale that took one price edit never reverted on its end date (#756).
