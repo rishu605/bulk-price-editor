@@ -1,0 +1,15 @@
+-- A price the merchant changes in Shopify while no campaign has the variant becomes its
+-- baseline (#874, D36), recorded with a source of its own so the Baselines page can say where
+-- it came from.
+--
+-- Expand only, with one caveat for a rollback. The previous release's Prisma client cannot
+-- read a row whose `source` it does not know: "Value 'MERCHANT_EDIT' not found in enum
+-- 'BaselineSource'". Runs and previews never select `source`, so prices are unaffected, but
+-- the Baselines page, a variant's baseline history and a cost edit would fail for a shop with
+-- such a row. Before rolling back past this release, run:
+--
+--   UPDATE baselines SET source = 'DRIFT_ADOPTION' WHERE source = 'MERCHANT_EDIT';
+--
+-- DRIFT_ADOPTION is the nearest thing that release knows: a price changed outside the app,
+-- made the baseline.
+ALTER TYPE "BaselineSource" ADD VALUE IF NOT EXISTS 'MERCHANT_EDIT';
